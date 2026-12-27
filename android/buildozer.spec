@@ -1,0 +1,20 @@
+[app]
+title = Snake Battle Royale
+package.name = snakebattle
+package.domain = org.cobrinha
+source.dir = .
+source.include_exts = py
+version = 1.0
+requirements = python3,pygame
+orientation = landscape
+fullscreen = 1
+android.permissions =
+android.api = 33
+android.minapi = 21
+android.archs = arm64-v8a
+android.accept_sdk_license = True
+android.allow_backup = False
+
+[buildozer]
+log_level = 2
+warn_on_root = 0
