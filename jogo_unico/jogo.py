@@ -552,6 +552,7 @@ def painel_alpha(w, h, cor, borda=None, raio=0):
         pygame.draw.rect(s, cor, (0, 0, w, h), border_radius=raio)
         if borda:
             pygame.draw.rect(s, borda, (0, 0, w, h), width=2, border_radius=raio)
+        s = s.convert_alpha()
         _CACHE_PAINEL[k] = s
     return s
 
@@ -1073,18 +1074,22 @@ MUNDO = _Mundo()
 
 
 def construir_indice():
-
     idx = {}
+    cg = CELULA_GRADE
 
     def adicionar(hist, dono):
-        for i in range(0, len(hist), 2):
-            x, y = hist[i]
-            k = (int(x) // CELULA_GRADE, int(y) // CELULA_GRADE)
-            lista = idx.get(k)
-            if lista is None:
-                idx[k] = [(x, y, dono, i)]
-            else:
-                lista.append((x, y, dono, i))
+        anterior = pontos = None
+        for p in hist[PASSOS_BLOCO::2]:
+            k = (int(p[0]) // cg, int(p[1]) // cg)
+            if k != anterior:          # pontos vizinhos quase sempre caem na mesma célula
+                anterior = k
+                celula = idx.get(k)
+                if celula is None:
+                    celula = idx[k] = {}
+                pontos = celula.get(dono)
+                if pontos is None:
+                    pontos = celula[dono] = []
+            pontos.append(p)
 
     if MUNDO.hist_player:
         adicionar(MUNDO.hist_player, DONO_JOGADOR)
@@ -1094,40 +1099,37 @@ def construir_indice():
     MUNDO.indice = idx
 
 
-def _vizinhos(x, y, raio):
+def corpo_perto(x, y, raio, excluir=()):
+    r2 = raio * raio
     cg = CELULA_GRADE
     idx = MUNDO.indice
-    out = []
     for gx in range(int(x - raio) // cg, int(x + raio) // cg + 1):
         for gy in range(int(y - raio) // cg, int(y + raio) // cg + 1):
-            lista = idx.get((gx, gy))
-            if lista:
-                out.extend(lista)
-    return out
-
-
-def corpo_perto(x, y, raio, excluir=()):
-
-    r2 = raio * raio
-    for bx, by, dono, i in _vizinhos(x, y, raio):
-        if i < PASSOS_BLOCO:
-            continue
-        if dono in excluir:
-            continue
-        if dono is not DONO_JOGADOR and not dono.em_campo:
-            continue
-        if (x - bx) ** 2 + (y - by) ** 2 < r2:
-            return True
+            celula = idx.get((gx, gy))
+            if celula is None:
+                continue
+            for dono, pontos in celula.items():
+                if dono in excluir:
+                    continue
+                if dono is not DONO_JOGADOR and not dono.em_campo:   # bot morto no mesmo passo não conta mais
+                    continue
+                for bx, by in pontos:
+                    dx = x - bx
+                    if -raio < dx < raio and dx * dx + (y - by) * (y - by) < r2:
+                        return True
     return False
 
 
 def distancia_corpo_min(x, y, cap):
-
     best = cap * cap
-    for bx, by, _, _ in _vizinhos(x, y, cap):
-        d = (x - bx) ** 2 + (y - by) ** 2
-        if d < best:
-            best = d
+    cg = CELULA_GRADE
+    for gx in range(int(x - cap) // cg, int(x + cap) // cg + 1):
+        for gy in range(int(y - cap) // cg, int(y + cap) // cg + 1):
+            for pontos in MUNDO.indice.get((gx, gy), {}).values():
+                for bx, by in pontos:
+                    d = (x - bx) ** 2 + (y - by) ** 2
+                    if d < best:
+                        best = d
     return math.sqrt(best)
 
 
@@ -1342,6 +1344,9 @@ def matar_bot(ia):
 """A inteligência dos bots (classe CobrinhaIA): como decidem para onde ir, fugir, caçar e usar o turbo."""
 
 
+RAIOS_ESPACO = tuple((math.cos(a), math.sin(a)) for a in (-0.8, -0.4, 0.0, 0.4, 0.8))
+
+
 class CobrinhaIA:
 
     __slots__ = ("nome", "x", "y", "dir_x", "dir_y", "desejo_x", "desejo_y", "cor", "cor_escura",
@@ -1506,8 +1511,7 @@ class CobrinhaIA:
         peso_espaco = MUNDO.nivel["espaco"]
         if not seguro or peso_espaco:
             livres = 0
-            for ang in (-0.8, -0.4, 0.0, 0.4, 0.8):
-                ca, sa = math.cos(ang), math.sin(ang)
+            for ca, sa in RAIOS_ESPACO:
                 ex = dx * ca - dy * sa
                 ey = dx * sa + dy * ca
                 px = self.x + ex * T * 5
@@ -1738,6 +1742,7 @@ def rodar_menu(titulo, itens, rodape=None, esc_valor=None, fundo=None, largura=6
     while True:
         linha_h = 46 if E.H >= 640 else 38
         topo = 92 if subtitulo is None else 112
+        linha_h = min(linha_h, (E.H - 16 - topo - (44 if rodape else 20)) // n)
         alt_card = topo + n * linha_h + (44 if rodape else 20)
         larg = min(largura, E.W - 30)
         x0 = E.W // 2 - larg // 2
@@ -1991,6 +1996,14 @@ def menu_customizacao():
             postar_tecla(rep)
 
 
+# Perfis prontos: (nome, largura, altura, fps, partículas, grade, bots)
+PERFIS_DESEMPENHO = [
+    ("Econômico", 854, 480, 30, False, False, 10),
+    ("Equilibrado", 960, 540, 30, True, True, 20),
+    ("Normal", 1280, 720, 60, True, True, 25),
+]
+
+
 def menu_video(fundo=None):
     pend = {"modo": cfg["modo_tela"], "res": (cfg["largura"], cfg["altura"])}
     estado = {"msg": None}
@@ -2044,12 +2057,27 @@ def menu_video(fundo=None):
         salvar_config()
         estado["msg"] = ("Padrão carregado. Escolha APLICAR pra mudar a janela.", AMARELO_NEON)
 
+    perfil = {"i": -1}
+
+    def f_perfil(d):
+        perfil["i"] = (perfil["i"] + (d or 1)) % len(PERFIS_DESEMPENHO) if perfil["i"] >= 0 else 0
+        nome, larg, alt, fps, part, grade, bots = PERFIS_DESEMPENHO[perfil["i"]]
+        cfg.update(fps_limite=fps, particulas=part, grade=grade, bots=bots)
+        aplicar_preferencias()
+        if pend["modo"] == "tela_cheia":
+            pend["modo"] = "janela"
+        pend["res"] = resolucao_mais_proxima((larg, alt), lista_resolucoes(pend["modo"]))
+        salvar_config()
+        estado["msg"] = None
+
     nome_modo = dict(MODOS_TELA)
 
     def onoff(v):
         return "Ligado" if v else "Desligado"
 
     itens = [
+        {"txt": lambda: "PERFIL DO PC:  <  " + (PERFIS_DESEMPENHO[perfil["i"]][0] if perfil["i"] >= 0 else "escolher")
+         + "  >", "tipo": "sel", "fn": f_perfil},
         {"txt": lambda: f"Modo de tela:  <  {nome_modo[pend['modo']]}  >", "tipo": "sel", "fn": f_modo},
         {"txt": lambda: f"Resolução:  <  {pend['res'][0]} x {pend['res'][1]}  >", "tipo": "sel", "fn": f_res},
         {"txt": lambda: "Limite de FPS:  <  " + ("Ilimitado" if cfg["fps_limite"] == 0 else str(cfg["fps_limite"])) + "  >",
@@ -2269,8 +2297,32 @@ def _sprite_comida(cor):
         pygame.draw.circle(s, cor, (r, r), r - 2)
         pygame.draw.circle(s, (min(255, cor[0] + 90), min(255, cor[1] + 90), min(255, cor[2] + 90)),
                            (r - 2, r - 2), 3)
+        s = s.convert_alpha()
         _CACHE_COMIDA[cor] = s
     return s
+
+
+def _registrar_cabeca(ia, cabecas, celula_de):
+    nova = (int(ia.x) // TAMANHO_BLOCO, int(ia.y) // TAMANHO_BLOCO)
+    antiga = celula_de.get(ia)
+    if nova != antiga:
+        if antiga is not None:
+            cabecas[antiga].discard(ia)
+        cabecas.setdefault(nova, set()).add(ia)
+        celula_de[ia] = nova
+
+
+def _bateu_de_cabeca(ia, cabecas):
+    limite = (TAMANHO_BLOCO * 0.8) ** 2
+    gx, gy = int(ia.x) // TAMANHO_BLOCO, int(ia.y) // TAMANHO_BLOCO
+    for cx in (gx - 1, gx, gx + 1):
+        for cy in (gy - 1, gy, gy + 1):
+            for outra in cabecas.get((cx, cy), ()):
+                if outra is ia or not outra.em_campo or ia.tamanho > outra.tamanho:
+                    continue
+                if (ia.x - outra.x) ** 2 + (ia.y - outra.y) ** 2 < limite:
+                    return True
+    return False
 
 
 class Partida:
@@ -2557,12 +2609,18 @@ class Partida:
             MUNDO.hist_player = self.hist
 
 
+        cabecas = {}
+        celula_de = {}
+        for ia in MUNDO.ias:
+            if ia.em_campo:
+                _registrar_cabeca(ia, cabecas, celula_de)
         for ia in MUNDO.ias:
             if not ia.ativo:
                 continue
             ia.atualizar()
             if not ia.em_campo:
                 continue
+            _registrar_cabeca(ia, cabecas, celula_de)
 
             if MUNDO.zona is not None and self.frame % 60 == 0 and not dentro_zona_cabeca(ia.x + TAMANHO_BLOCO // 2, ia.y + TAMANHO_BLOCO // 2):
                 if ia.tamanho <= 3:
@@ -2575,14 +2633,7 @@ class Partida:
                 excluir = (ia,) if MUNDO.player_letal else (ia, DONO_JOGADOR)
                 morre = corpo_perto(hx, hy, RAIO_CORPO, excluir)
             if not morre:
-                for outra in MUNDO.ias:
-                    if outra is ia or not outra.em_campo:
-                        continue
-                    ox, oy = outra.historico[0]
-                    if abs(hx - ox) < T and abs(hy - oy) < T \
-                            and (hx - ox) ** 2 + (hy - oy) ** 2 < (T * 0.8) ** 2 and ia.tamanho <= outra.tamanho:
-                        morre = True
-                        break
+                morre = _bateu_de_cabeca(ia, cabecas)
             if morre:
                 matar_bot(ia)
 
