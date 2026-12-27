@@ -117,6 +117,7 @@ MODOS_TELA = [("janela", "Janela"), ("tela_cheia", "Tela cheia"), ("sem_borda", 
 OPCOES_FPS = [30, 60, 120, 0]
 
 CFG_PADRAO = {
+    "celular_ajustado": False,
     "modo_tela": "janela", "largura": 1280, "altura": 720, "fps_limite": 60,
     "particulas": True, "grade": True, "mostrar_fps": True,
     "bots": 25, "dificuldade_bots": "medio", "cor": [0, 255, 136], "acessorio": 0, "vitorias": 0,
@@ -380,6 +381,15 @@ def _criar_icone():
 
 def aplicar_video():
 
+    if CELULAR:
+        menor, maior = sorted(E.DESKTOP)
+        res = (round(ALTURA_JOGO_CELULAR * maior / max(1, menor)), ALTURA_JOGO_CELULAR)
+        try:
+            E.tela = pygame.display.set_mode(res, pygame.FULLSCREEN | pygame.SCALED)
+        except pygame.error:
+            E.tela = pygame.display.set_mode(res)
+        E.W, E.H = E.tela.get_size()
+        return True
     modo = cfg["modo_tela"]
     if modo == "tela_cheia":
         res = tuple(E.DESKTOP)
@@ -633,6 +643,106 @@ class SliderRGB:
 """Entrada pelo controle USB (PS2) e eventos que valem em qualquer tela (fechar janela, F12)."""
 
 
+CELULAR = hasattr(sys, "getandroidapilevel") or "ANDROID_ARGUMENT" in os.environ \
+    or os.environ.get("COBRINHA_CELULAR") == "1"
+ALTURA_JOGO_CELULAR = 400     # quanto menor, maior tudo aparece e mais leve fica
+ALTURA_MENU_CELULAR = 540
+
+
+class Toque:
+    """Controle pelo dedo: arraste em qualquer lugar para virar; segure o botão para o turbo."""
+
+    def __init__(self):
+        self.soltar()
+
+    def soltar(self):
+        self.dedo_mover = self.dedo_turbo = None
+        self.origem = self.atual = (0, 0)
+        self.direcao = (0.0, 0.0)
+
+    def botao_turbo(self):
+        return E.W - 66, E.H - 66, 48
+
+    def apertar(self, dedo, x, y):
+        bx, by, r = self.botao_turbo()
+        if (x - bx) ** 2 + (y - by) ** 2 <= (r + 24) ** 2:
+            self.dedo_turbo = dedo
+        elif self.dedo_mover is None:
+            self.dedo_mover = dedo
+            self.origem = self.atual = (x, y)
+
+    def arrastar(self, dedo, x, y):
+        if dedo != self.dedo_mover:
+            return
+        ox, oy = self.origem
+        dx, dy = x - ox, y - oy
+        d = math.hypot(dx, dy)
+        if d > 10:
+            self.direcao = (dx / d, dy / d)
+        if d > 50:      # a base acompanha o dedo, para virar de volta sem arrastar muito
+            self.origem = (x - dx / d * 50, y - dy / d * 50)
+        self.atual = (x, y)
+
+    def levantar(self, dedo):
+        if dedo == self.dedo_mover:
+            self.dedo_mover = None        # a cobra segue reto
+        if dedo == self.dedo_turbo:
+            self.dedo_turbo = None
+
+    def desenhar(self):
+        bx, by, r = self.botao_turbo()
+        cor = TURBO_COR if self.dedo_turbo is not None else CINZA_TEXTO
+        pygame.draw.circle(E.tela, cor, (bx, by), r, 4)
+        escrever("TURBO", F[18], cor, bx, by)
+        if self.dedo_mover is not None:
+            pygame.draw.circle(E.tela, CINZA_TEXTO, (int(self.origem[0]), int(self.origem[1])), 50, 2)
+            pygame.draw.circle(E.tela, VERDE_NEON, (int(self.atual[0]), int(self.atual[1])), 18, 3)
+
+
+TOQUE = Toque()
+
+
+_MENU = {"real": None}
+
+
+def tela_de_menu(funcao):
+    """No celular os menus são desenhados numa tela maior e encolhidos para caber."""
+    def dentro(*args, **kwargs):
+        if not CELULAR or _MENU["real"] is not None:
+            return funcao(*args, **kwargs)
+        real, w, h = E.tela, E.W, E.H
+        _MENU["real"] = real
+        E.W, E.H = round(ALTURA_MENU_CELULAR * w / h), ALTURA_MENU_CELULAR
+        E.tela = pygame.Surface((E.W, E.H)).convert()
+        try:
+            return funcao(*args, **kwargs)
+        finally:
+            E.tela, E.W, E.H = real, w, h
+            _MENU["real"] = None
+    return dentro
+
+
+def mostrar():
+    real = _MENU["real"]
+    if real is not None:
+        pygame.transform.smoothscale(E.tela.convert(32), real.get_size(), real)
+    pygame.display.flip()
+
+
+def ler_eventos():
+    eventos = pygame.event.get()
+    real = _MENU["real"]
+    if real is None:
+        return eventos
+    k = E.H / real.get_height()
+    saida = []
+    for ev in eventos:
+        if hasattr(ev, "pos"):
+            ev = pygame.event.Event(ev.type, {**ev.dict, "pos": (int(ev.pos[0] * k), int(ev.pos[1] * k))})
+        saida.append(ev)
+    return saida
+
+
 class SairDoJogo(Exception):
     pass
 
@@ -778,7 +888,10 @@ def tratar_global(ev):
 
     if ev.type == pygame.QUIT:
         raise SairDoJogo()
-    if ev.type == pygame.KEYDOWN and ev.key == pygame.K_F12:
+    if ev.type == pygame.KEYDOWN and ev.key == getattr(pygame, "K_AC_BACK", -2):
+        postar_tecla(pygame.K_ESCAPE)
+        return True
+    if ev.type == pygame.KEYDOWN and ev.key == pygame.K_F12 and not CELULAR:
         alternar_tela_cheia()
         return True
     if ev.type == EV_JOY_ADD:
@@ -1734,6 +1847,7 @@ def progredir_missoes(stats, vitoria):
 """Todos os menus e telas de interface: principal, personalizar, vídeo, eventos, missões e legenda."""
 
 
+@tela_de_menu
 def rodar_menu(titulo, itens, rodape=None, esc_valor=None, fundo=None, largura=620, subtitulo=None):
 
     selecao = 0
@@ -1749,8 +1863,8 @@ def rodar_menu(titulo, itens, rodape=None, esc_valor=None, fundo=None, largura=6
         y0 = max(8, E.H // 2 - alt_card // 2)
         rects = [pygame.Rect(x0 + 22, y0 + topo + i * linha_h, larg - 44, linha_h - 6) for i in range(n)]
 
-        if fundo is not None and fundo.get_size() == (E.W, E.H):
-            E.tela.blit(fundo, (0, 0))
+        if fundo is not None and (CELULAR or fundo.get_size() == (E.W, E.H)):
+            E.tela.blit(pygame.transform.scale(fundo, (E.W, E.H)), (0, 0))
             E.tela.blit(painel_alpha(E.W, E.H, (0, 0, 0, 150)), (0, 0))
         else:
             desenhar_fundo_menu()
@@ -1772,10 +1886,10 @@ def rodar_menu(titulo, itens, rodape=None, esc_valor=None, fundo=None, largura=6
             msg, cor = rodape()
             escrever(msg, F[14], cor, E.W // 2, y0 + alt_card - 24)
 
-        pygame.display.flip()
+        mostrar()
         clk.tick(60)
 
-        for ev in pygame.event.get():
+        for ev in ler_eventos():
             if tratar_global(ev):
                 continue
             if ev.type == pygame.KEYDOWN:
@@ -1820,6 +1934,7 @@ def rodar_menu(titulo, itens, rodape=None, esc_valor=None, fundo=None, largura=6
             postar_tecla(rep)
 
 
+@tela_de_menu
 def menu_customizacao():
     cor = list(cfg["cor"])
     acess = cfg["acessorio"]
@@ -1940,10 +2055,10 @@ def menu_customizacao():
             pygame.draw.rect(E.tela, AMARELO_NEON, moldura, width=3, border_radius=10)
             dica = "CIMA/BAIXO escolhe a linha  •  ESQUERDA/DIREITA muda  •  1º botão ou ENTER confirma  •  2º botão ou ESC salva e volta"
             escrever(dica, F[14], CINZA_TEXTO, cx, min(E.H - 12, cy + 272))
-        pygame.display.flip()
+        mostrar()
         clk.tick(60)
 
-        for ev in pygame.event.get():
+        for ev in ler_eventos():
             if tratar_global(ev):
                 continue
             if ev.type in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN):
@@ -2097,6 +2212,8 @@ def menu_video(fundo=None):
             return estado["msg"]
         return "Resolução baixa = mais FPS. F12 troca tela cheia/janela.", CINZA_TEXTO
 
+    if CELULAR:      # no celular não existe janela nem resolução para escolher
+        itens = [i for i in itens if i["fn"] not in (f_perfil, f_modo, f_res, f_aplicar, f_padrao)]
     rodar_menu("CONFIGURAÇÕES DE VÍDEO", itens, rodape=rodape, esc_valor="voltar", fundo=fundo, largura=680)
 
 
@@ -2199,6 +2316,7 @@ def menu_eventos():
     return dict(ev) if r == "comecar" else None
 
 
+@tela_de_menu
 def tela_legenda():
 
     while True:
@@ -2228,9 +2346,9 @@ def tela_legenda():
         escrever("Pegue o ícone para ativar o efeito. Ele dura 7 segundos.", F[16], AMARELO_NEON,
                  E.W // 2, E.H - 110)
         escrever("Clique, ENTER, ESC ou qualquer botão do controle para voltar", F[16], CINZA_TEXTO, E.W // 2, E.H - 70)
-        pygame.display.flip()
+        mostrar()
         E.relogio.tick(30)
-        for ev in pygame.event.get():
+        for ev in ler_eventos():
             if tratar_global(ev):
                 continue
             if ev.type == pygame.MOUSEBUTTONDOWN:
@@ -2239,6 +2357,7 @@ def tela_legenda():
                 return None
 
 
+@tela_de_menu
 def tela_missoes():
 
     m = missoes_hoje()
@@ -2271,9 +2390,9 @@ def tela_missoes():
             escrever(f"[{'x' if ok else ' '}] {nome}: {desc}", F[16], VERDE_NEON if ok else CINZA_TEXTO,
                      E.W // 2, y + 36 + k * 30)
         escrever("Clique, ENTER, ESC ou qualquer botão do controle para voltar", F[16], CINZA_TEXTO, E.W // 2, E.H - 60)
-        pygame.display.flip()
+        mostrar()
         E.relogio.tick(30)
-        for ev in pygame.event.get():
+        for ev in ler_eventos():
             if tratar_global(ev):
                 continue
             if ev.type == pygame.MOUSEBUTTONDOWN:
@@ -2525,6 +2644,9 @@ class Partida:
         jturbo = False
         if _CONTROLES and self.modo_controle != "mouse":
             jx, jy, jturbo = ler_controle()
+        if CELULAR:
+            jx, jy = TOQUE.direcao
+            jturbo = TOQUE.dedo_turbo is not None
         self.turbo = bool(((teclas[pygame.K_LSHIFT] or teclas[pygame.K_RSHIFT]) or self.mouse_turbo or jturbo)
                           and self.tam > 3)
         veloz = self.efeito is not None and self.efeito[0] == "velocidade"
@@ -2877,6 +2999,8 @@ class Partida:
                 pygame.draw.circle(s, VERDE_NEON, (int(hx), int(hy)), 24 + (self.frame // 4) % 4, 2)
 
         self.desenhar_hud()
+        if CELULAR and self.estado == "jogando":
+            TOQUE.desenhar()
         if MUNDO.zona is not None and self.estado == "jogando":
             if MUNDO.zona_anim is not None:
                 msg = "Zona fechando..."
@@ -2901,12 +3025,21 @@ class Partida:
         elif self.estado == "vitoria":
             self.overlay_fim("VICTORY ROYALE!", AMARELO_NEON, "Você eliminou todos os oponentes!")
         if self.estado != "jogando" and self.novidades:
-            escrever(" • ".join(self.novidades), F[20], VERDE_NEON, E.W // 2, E.H // 2 + 50)
+            escrever(" • ".join(self.novidades), F[20], VERDE_NEON, E.W // 2, E.H // 2 + (150 if CELULAR else 50))
+
+    def botoes_fim(self):
+        y = E.H // 2 + 70
+        return pygame.Rect(E.W // 2 - 250, y, 240, 60), pygame.Rect(E.W // 2 + 10, y, 240, 60)
 
     def overlay_fim(self, titulo, cor, linha):
         E.tela.blit(painel_alpha(E.W, E.H, (0, 0, 0, 140)), (0, 0))
         escrever(titulo, F[56] if E.W >= 1100 else F[45], cor, E.W // 2, E.H // 2 - 50)
         escrever(linha, F[22], BRANCO, E.W // 2, E.H // 2 + 5)
+        if CELULAR:
+            for r, rotulo in zip(self.botoes_fim(), ("JOGAR DE NOVO", "MENU")):
+                pygame.draw.rect(E.tela, VERDE_NEON, r, border_radius=12)
+                escrever(rotulo, F[22], PRETO, r.centerx, r.centery)
+            return
         escrever("[ENTER] ou [ESC] volta ao menu   •   [R] joga de novo", F[18], CINZA_TEXTO, E.W // 2, E.H // 2 + 50)
         if _CONTROLES:
             escrever("Controle: 1º ou 2º botão volta ao menu   •   3º ou 4º botão joga de novo", F[14], CINZA_TEXTO,
@@ -2966,7 +3099,7 @@ class Partida:
         dica_controle = {"mouse": "[CLIQUE] TURBO • MOUSE 360°", "controle": "[BOTÃO] TURBO • CONTROLE 360°"}.get(
             self.modo_controle, "[SHIFT] TURBO • TECLADO")
         t = texto(fs, dica_controle, TURBO_COR if self.turbo else CINZA_TEXTO)
-        if xr - t.get_width() > x + 10:
+        if not CELULAR and xr - t.get_width() > x + 10:
             s.blit(t, (xr - t.get_width(), cy - t.get_height() // 2))
 
         n = len(self.ranking) if E.H >= 620 else min(5, len(self.ranking))
@@ -3000,7 +3133,33 @@ class Partida:
         return r
 
 
+    def tratar_toque(self, ev):
+        """Eventos do dedo durante a partida. Devolve a escolha do menu para sair, ou None."""
+        if ev.type == pygame.FINGERUP:
+            TOQUE.levantar(ev.finger_id)
+            return None
+        x, y = ev.x * E.W, ev.y * E.H
+        if ev.type == pygame.FINGERMOTION:
+            TOQUE.arrastar(ev.finger_id, x, y)
+        elif self.estado != "jogando":
+            if self.fim_ticks is not None and pygame.time.get_ticks() - self.fim_ticks > 1200:
+                de_novo, menu = self.botoes_fim()
+                if de_novo.collidepoint(x, y):
+                    return "jogar"
+                if menu.collidepoint(x, y):
+                    return "menu"
+        elif x > E.W - 80 and y < 70:
+            r = self.menu_pausa()
+            TOQUE.soltar()
+            pygame.event.clear()
+            E.relogio.tick()
+            return None if r == "continuar" else r
+        else:
+            TOQUE.apertar(ev.finger_id, x, y)
+        return None
+
     def run(self):
+        TOQUE.soltar()
         acum = 0.0
         dt = 0
         while True:
@@ -3030,6 +3189,14 @@ class Partida:
                     continue
                 if tratar_global(ev):
                     continue
+                if CELULAR:
+                    if ev.type in (pygame.FINGERDOWN, pygame.FINGERMOTION, pygame.FINGERUP):
+                        r = self.tratar_toque(ev)
+                        if r is not None:
+                            return r
+                        continue
+                    if ev.type in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
+                        continue
                 if ev.type == pygame.MOUSEMOTION and self.estado == "jogando":
                     if self.modo_controle == "mouse":
                         self.tratar_mouse(ev.pos)
@@ -3124,6 +3291,8 @@ def iniciar():
     for tam in (13, 14, 16, 18, 20, 22, 26, 28, 35, 45, 56):
         F[tam] = pygame.font.SysFont("arial", tam, bold=True)
     E.relogio = pygame.time.Clock()
+    if CELULAR and not cfg["celular_ajustado"]:
+        cfg.update(celular_ajustado=True, fps_limite=30, bots=10, particulas=False, grade=False)
     aplicar_video()
     aplicar_preferencias()
 
@@ -3186,6 +3355,7 @@ def medir_desempenho(eventos=None, num_bots=None, modo_controle="teclado"):
         E.tela = real
 
 
+@tela_de_menu
 def aviso_desempenho_baixo(fps):
 
     largura = min(E.W - 40, 820)
@@ -3200,9 +3370,9 @@ def aviso_desempenho_baixo(fps):
                  CINZA_TEXTO, E.W // 2, E.H // 2 + 30)
         escrever("CLIQUE, ENTER ou 1º botão do controle para entrar mesmo assim", F[18], VERDE_NEON, E.W // 2, E.H // 2 + 85)
         escrever("ESC ou 2º botão do controle para voltar", F[14], CINZA_TEXTO, E.W // 2, E.H // 2 + 120)
-        pygame.display.flip()
+        mostrar()
         E.relogio.tick(30)
-        for ev in pygame.event.get():
+        for ev in ler_eventos():
             if tratar_global(ev):
                 continue
             if ev.type == pygame.MOUSEBUTTONDOWN:
@@ -3221,7 +3391,7 @@ def principal():
             escolha = menu_principal()
             if escolha != "jogar":
                 break
-            modo = menu_modo_controle()
+            modo = "controle" if CELULAR else menu_modo_controle()
             if modo == "voltar":
                 continue
             tipo = menu_tipo_partida()
