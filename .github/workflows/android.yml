@@ -30,6 +30,12 @@ jobs:
           path: ~/.buildozer
           key: buildozer-${{ hashFiles('android/buildozer.spec') }}
 
+      - name: Usar o SDK Android que já vem no runner
+        run: |
+          echo "SDK: $ANDROID_SDK_ROOT"; ls "$ANDROID_SDK_ROOT"; ls "$ANDROID_SDK_ROOT/build-tools" || true
+          mkdir -p ~/.buildozer/android/platform
+          ln -sfn "$ANDROID_SDK_ROOT" ~/.buildozer/android/platform/android-sdk
+
       - name: Gerar o APK
         working-directory: android
         run: |
