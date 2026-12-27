@@ -42,6 +42,12 @@ jobs:
           done
           ls -l "$D" "$D/tools/bin" | head -20
 
+      - name: Diagnóstico do avdmanager
+        run: |
+          export PATH=$JAVA_HOME/bin:$PATH
+          D=~/.buildozer/android/platform/android-sdk
+          ls -l $D/tools/bin | head; "$D/tools/bin/avdmanager" list target 2>&1 | head -20 || true
+
       - name: Gerar o APK
         working-directory: android
         run: |
