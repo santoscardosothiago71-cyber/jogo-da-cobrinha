@@ -9,6 +9,8 @@ jobs:
   apk:
     runs-on: ubuntu-22.04
     timeout-minutes: 120
+    env:
+      JAVA_HOME: /usr/lib/jvm/java-17-openjdk-amd64
     steps:
       - uses: actions/checkout@v4
 
@@ -30,7 +32,10 @@ jobs:
 
       - name: Gerar o APK
         working-directory: android
-        run: ~/.local/bin/buildozer -v android debug
+        run: |
+          export PATH=$JAVA_HOME/bin:$PATH
+          javac -version
+          ~/.local/bin/buildozer -v android debug
 
       - name: Guardar o APK
         uses: actions/upload-artifact@v4
