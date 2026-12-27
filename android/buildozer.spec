@@ -6,6 +6,7 @@ source.dir = .
 source.include_exts = py
 version = 1.0
 requirements = python3,pygame
+p4a.branch = v2024.01.21
 orientation = landscape
 fullscreen = 1
 android.permissions =
