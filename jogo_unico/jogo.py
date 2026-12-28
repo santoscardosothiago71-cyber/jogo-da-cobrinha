@@ -9,6 +9,7 @@ import os
 import pygame
 import random
 import sys
+import time
 
 
 """Constantes do jogo: tamanhos, velocidades, cores, nomes dos bots, níveis de dificuldade, power-ups...
@@ -117,9 +118,11 @@ PERFIS_BOTS = _gerar_perfis_bots()
 RESOLUCOES_BASE = [(640, 360), (854, 480), (960, 540), (1024, 576), (1280, 720), (1366, 768), (1600, 900), (1920, 1080)]
 MODOS_TELA = [("janela", "Janela"), ("tela_cheia", "Tela cheia"), ("sem_borda", "Janela sem borda")]
 OPCOES_FPS = [30, 60, 120, 0]
+CAPACIDADE = {"ms": 0.0}   # tempo de trabalho por quadro, sem contar a espera do limite de FPS
 
 CFG_PADRAO = {
     "celular_ajustado": False,
+    "celular_fps_v": 0,
     "modo_tela": "janela", "largura": 1280, "altura": 720, "fps_limite": 60,
     "particulas": True, "grade": True, "mostrar_fps": True,
     "bots": 25, "dificuldade_bots": "medio", "cor": [0, 255, 136], "acessorio": 0, "vitorias": 0,
@@ -2353,7 +2356,7 @@ def tela_legenda():
                  E.W // 2, E.H - 110)
         escrever("Clique, ENTER, ESC ou qualquer botão do controle para voltar", F[16], CINZA_TEXTO, E.W // 2, E.H - 70)
         mostrar()
-        E.relogio.tick(30)
+        E.relogio.tick(60)
         for ev in ler_eventos():
             if tratar_global(ev):
                 continue
@@ -2397,7 +2400,7 @@ def tela_missoes():
                      E.W // 2, y + 36 + k * 30)
         escrever("Clique, ENTER, ESC ou qualquer botão do controle para voltar", F[16], CINZA_TEXTO, E.W // 2, E.H - 60)
         mostrar()
-        E.relogio.tick(30)
+        E.relogio.tick(60)
         for ev in ler_eventos():
             if tratar_global(ev):
                 continue
@@ -3095,12 +3098,16 @@ class Partida:
             cor = VERDE_NEON if fps >= lim * 0.85 else (AMARELO_NEON if fps >= lim * 0.5 else VERMELHO_BARREIRA)
             if fps <= 0:
                 cor = CINZA_TEXTO
+            pode = int(1000.0 / CAPACIDADE["ms"]) if CAPACIDADE["ms"] > 0 else 0
             t = texto(fs, f"{fps} FPS" if fps > 0 else "-- FPS", cor)
             bw = max(t.get_width() + 20, 84)
             box = pygame.Rect(xr - bw, 6, bw, bh - 12)
             pygame.draw.rect(s, (18, 28, 45), box, border_radius=8)
             pygame.draw.rect(s, cor, box, width=2, border_radius=8)
             s.blit(t, (box.centerx - t.get_width() // 2, box.centery - t.get_height() // 2))
+            if pode > 0:   # capacidade do aparelho, abaixo da barra, à direita (fica fora da caixa)
+                tm = texto(F[14], f"máx {pode} FPS (sem limite)", CINZA_TEXTO)
+                s.blit(tm, (E.W - 14 - tm.get_width(), bh + 44))
             xr -= bw + 14
         dica_controle = {"mouse": "[CLIQUE] TURBO • MOUSE 360°", "controle": "[BOTÃO] TURBO • CONTROLE 360°"}.get(
             self.modo_controle, "[SHIFT] TURBO • TECLADO")
@@ -3169,6 +3176,7 @@ class Partida:
         acum = 0.0
         dt = 0
         while True:
+            trabalho_ini = time.perf_counter()
             if self.estado != "jogando" and self.fim_ticks is None:
                 self.fim_ticks = pygame.time.get_ticks()
             for ev in pygame.event.get():
@@ -3271,6 +3279,8 @@ class Partida:
 
             self.desenhar()
             pygame.display.flip()
+            trabalho = min((time.perf_counter() - trabalho_ini) * 1000.0, 100.0)
+            CAPACIDADE["ms"] = trabalho if CAPACIDADE["ms"] == 0 else CAPACIDADE["ms"] * 0.9 + trabalho * 0.1
             dt = E.relogio.tick(cfg["fps_limite"])
 
 
@@ -3298,7 +3308,9 @@ def iniciar():
         F[tam] = pygame.font.SysFont("arial", tam, bold=True)
     E.relogio = pygame.time.Clock()
     if CELULAR and not cfg["celular_ajustado"]:
-        cfg.update(celular_ajustado=True, fps_limite=30, bots=10, particulas=False, grade=False)
+        cfg.update(celular_ajustado=True, fps_limite=60, bots=10, particulas=False, grade=False, celular_fps_v=2)
+    if CELULAR and cfg["celular_fps_v"] < 2:      # instalações antigas ficaram presas em 30 FPS
+        cfg.update(fps_limite=60, celular_fps_v=2)
     aplicar_video()
     aplicar_preferencias()
 
@@ -3377,7 +3389,7 @@ def aviso_desempenho_baixo(fps):
         escrever("CLIQUE, ENTER ou 1º botão do controle para entrar mesmo assim", F[18], VERDE_NEON, E.W // 2, E.H // 2 + 85)
         escrever("ESC ou 2º botão do controle para voltar", F[14], CINZA_TEXTO, E.W // 2, E.H // 2 + 120)
         mostrar()
-        E.relogio.tick(30)
+        E.relogio.tick(60)
         for ev in ler_eventos():
             if tratar_global(ev):
                 continue
