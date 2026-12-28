@@ -9,6 +9,8 @@ jobs:
   apk:
     runs-on: ubuntu-22.04
     timeout-minutes: 150
+    permissions:
+      contents: write
     env:
       JAVA_HOME: /usr/lib/jvm/java-17-openjdk-amd64
     steps:
@@ -37,6 +39,16 @@ jobs:
           export PATH=$JAVA_HOME/bin:$HOME/.local/bin:$PATH
           java -version
           buildozer -v android debug
+
+      - name: Publicar o APK numa release de teste
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK=$(ls android/bin/*.apk)
+          gh release delete apk-teste --yes --cleanup-tag 2>/dev/null || true
+          gh release create apk-teste "$APK" --prerelease --target "$GITHUB_SHA" \
+            --title "APK de teste (Snake Battle Royale)" \
+            --notes "Gerado automaticamente a partir do ramo android (commit ${GITHUB_SHA:0:7}). Versao completa do jogo de computador, com controle por toque."
 
       - name: Guardar o APK
         uses: actions/upload-artifact@v4
