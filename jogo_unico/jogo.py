@@ -766,6 +766,8 @@ _EIXO_ESTADO = {}
 
 
 def _abrir_controle(indice):
+    if CELULAR:          # no celular não há controle: um eixo fantasma travaria o menu
+        return
     try:
         j = pygame.joystick.Joystick(indice)
         _CONTROLES[j.get_instance_id()] = j
@@ -865,7 +867,7 @@ _REP = {"tecla": None, "proximo": 0}
 
 def repeticao_controle():
 
-    if not _CONTROLES:
+    if CELULAR or not _CONTROLES:
         return None
     vx, vy, _ = ler_controle()
     if vx == 0.0 and vy == 0.0:
@@ -903,6 +905,8 @@ def tratar_global(ev):
         _fechar_controle(ev.instance_id)
         return True
     if ev.type in EVENTOS_JOY:
+        if CELULAR:          # no celular o toque é o controle; eventos do controle são descartados
+            return True
 
         tecla = tecla_do_controle(ev)
         if tecla is not None:
@@ -3170,7 +3174,7 @@ class Partida:
             for ev in pygame.event.get():
 
 
-                if ev.type in EVENTOS_JOY:
+                if ev.type in EVENTOS_JOY and not CELULAR:
                     if ev.type == EV_JOY_BOTAO:
                         if self.estado == "jogando":
                             if ev.button in BOTOES_PAUSA:
