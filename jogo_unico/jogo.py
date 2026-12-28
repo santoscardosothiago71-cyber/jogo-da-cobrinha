@@ -650,8 +650,12 @@ class SliderRGB:
 
 CELULAR = hasattr(sys, "getandroidapilevel") or "ANDROID_ARGUMENT" in os.environ \
     or os.environ.get("COBRINHA_CELULAR") == "1"
-ALTURA_JOGO_CELULAR = 400     # quanto menor, maior tudo aparece e mais leve fica
-ALTURA_MENU_CELULAR = 540
+# Altura lógica da tela no celular: é a "unidade" de tudo (texto, cobra, menus).
+# 360 divide 720, 1080 e 1440 (alturas comuns), então a escala sai inteira e nítida.
+# Quanto menor, maior tudo aparece.
+ALTURA_CELULAR = 360
+ALTURA_JOGO_CELULAR = ALTURA_CELULAR
+ALTURA_MENU_CELULAR = ALTURA_CELULAR     # menus na mesma escala do jogo
 
 
 class Toque:
@@ -710,14 +714,20 @@ TOQUE = Toque()
 _MENU = {"real": None}
 
 
-def tela_de_menu(funcao):
-    """No celular os menus são desenhados numa tela maior e encolhidos para caber."""
+def tela_de_menu(funcao=None, altura=None):
+    """No celular os menus são desenhados numa tela de projeto e encolhidos para caber na tela real.
+    Telas com mais conteúdo pedem uma altura de projeto maior (@tela_de_menu(altura=480)):
+    encolhem um pouco mais, mas cabem em qualquer proporção de tela."""
+    if funcao is None:
+        return lambda f: tela_de_menu(f, altura)
+
     def dentro(*args, **kwargs):
-        if not CELULAR or _MENU["real"] is not None:
+        alt = altura or ALTURA_MENU_CELULAR
+        if not CELULAR or _MENU["real"] is not None or E.H == alt:
             return funcao(*args, **kwargs)
         real, w, h = E.tela, E.W, E.H
         _MENU["real"] = real
-        E.W, E.H = round(ALTURA_MENU_CELULAR * w / h), ALTURA_MENU_CELULAR
+        E.W, E.H = round(alt * w / h), alt
         E.tela = pygame.Surface((E.W, E.H)).convert()
         try:
             return funcao(*args, **kwargs)
@@ -1893,7 +1903,8 @@ def rodar_menu(titulo, itens, rodape=None, esc_valor=None, fundo=None, largura=6
 
         if rodape:
             msg, cor = rodape()
-            escrever(msg, F[14], cor, E.W // 2, y0 + alt_card - 24)
+            fonte_rodape = F[14] if texto(F[14], msg, cor).get_width() <= larg - 20 else F[13]
+            escrever(msg, fonte_rodape, cor, E.W // 2, y0 + alt_card - 24)
 
         mostrar()
         clk.tick(60)
@@ -1943,7 +1954,7 @@ def rodar_menu(titulo, itens, rodape=None, esc_valor=None, fundo=None, largura=6
             postar_tecla(rep)
 
 
-@tela_de_menu
+@tela_de_menu(altura=480)
 def menu_customizacao():
     cor = list(cfg["cor"])
     acess = cfg["acessorio"]
@@ -2000,22 +2011,29 @@ def menu_customizacao():
     preset_i = -1
     sliders = (sr, sg, sb)
 
+    # Posições relativas ao centro. No celular a tela é mais baixa, então os itens ficam mais juntos.
+    L = dict(sl=(-70, 38), pres=40, setas=112, acao=176, nome=136, status=154, painel=(470, -232),
+             titulo=-200, trofeu=-176, foco0=34, foco4=108, dica=224) if CELULAR else \
+        dict(sl=(-60, 50), pres=90, setas=160, acao=224, nome=186, status=206, painel=(490, -235),
+             titulo=-205, trofeu=-182, foco0=84, foco4=156, dica=272)
     while True:
         cx, cy = E.W // 2, E.H // 2
         for k, s in enumerate((sr, sg, sb)):
-            s.rect.x, s.rect.y = cx - 150, cy - 60 + k * 50
+            s.rect.x, s.rect.y = cx - 150, cy + L["sl"][0] + k * L["sl"][1]
         btn_pres = []
         for i, (nome, c) in enumerate(presets):
-            btn_pres.append((pygame.Rect(cx - 270 + (i % 4) * 140, cy + 90 + (i // 4) * 35, 130, 28), c, nome))
-        btn_ant = pygame.Rect(cx - 200, cy + 160, 36, 28)
-        btn_prox = pygame.Rect(cx + 164, cy + 160, 36, 28)
-        btn_acao = pygame.Rect(cx - 210, cy + 224, 200, 26)
-        btn_salvar = pygame.Rect(cx + 10, cy + 224, 200, 26)
+            btn_pres.append((pygame.Rect(cx - 270 + (i % 4) * 140, cy + L["pres"] + (i // 4) * (32 if CELULAR else 35),
+                                         130, 28), c, nome))
+        btn_ant = pygame.Rect(cx - 200, cy + L["setas"], 36, 28)
+        btn_prox = pygame.Rect(cx + 164, cy + L["setas"], 36, 28)
+        btn_acao = pygame.Rect(cx - 210, cy + L["acao"], 200, 26)
+        btn_salvar = pygame.Rect(cx + 10, cy + L["acao"], 200, 26)
 
         desenhar_fundo_menu()
-        E.tela.blit(painel_alpha(640, 490, CINZA_TRANSLUCIDO, (0, 255, 136, 110), 16), (cx - 320, cy - 235))
-        escrever("CUSTOMIZAR COBRA", F[35], AMARELO_NEON, cx, cy - 205)
-        escrever(f"Troféus: {cfg['trofeus']}", F[16], AMARELO_NEON, cx, cy - 182)
+        E.tela.blit(painel_alpha(640, L["painel"][0], CINZA_TRANSLUCIDO, (0, 255, 136, 110), 16),
+                    (cx - 320, cy + L["painel"][1]))
+        escrever("CUSTOMIZAR COBRA", F[35], AMARELO_NEON, cx, cy + L["titulo"])
+        escrever(f"Troféus: {cfg['trofeus']}", F[16], AMARELO_NEON, cx, cy + L["trofeu"])
 
         cor_atual = (sr.val, sg.val, sb.val)
         prev = [(cx + 40 - raio - i * 9, cy - 140 - raio) for i in range(11)]
@@ -2033,11 +2051,11 @@ def menu_customizacao():
         for b, simb in ((btn_ant, "<"), (btn_prox, ">")):
             pygame.draw.rect(E.tela, (35, 45, 65), b, border_radius=6)
             escrever(simb, F[20], AMARELO_NEON, b.centerx, b.centery)
-        escrever(ACESSORIOS_LISTA[acess], F[18], AZUL_NEON, cx, cy + 186)
+        escrever(ACESSORIOS_LISTA[acess], F[18], AZUL_NEON, cx, cy + L["nome"])
         if aviso["txt"]:
-            escrever(aviso["txt"], F[14], aviso["cor"], cx, cy + 206)
+            escrever(aviso["txt"], F[14], aviso["cor"], cx, cy + L["status"])
         else:
-            escrever(status(acess), F[14], CINZA_TEXTO, cx, cy + 206)
+            escrever(status(acess), F[14], CINZA_TEXTO, cx, cy + L["status"])
 
         if acess in cfg["desbloqueados"]:
             rotulo_acao = "EQUIPADO" if cfg["acessorio"] == acess else "EQUIPAR"
@@ -2051,19 +2069,19 @@ def menu_customizacao():
         escrever("SALVAR E VOLTAR", F[16], PRETO, btn_salvar.centerx, btn_salvar.centery)
         if usando_teclado:
             if foco == 0:
-                moldura = pygame.Rect(cx - 278, cy + 84, 556, 76)
+                moldura = pygame.Rect(cx - 278, cy + L["foco0"], 556, 72 if CELULAR else 76)
             elif foco in (1, 2, 3):
                 sl = sliders[foco - 1]
                 moldura = pygame.Rect(sl.rect.x - 74, sl.rect.y - 10, sl.rect.width + 88, sl.rect.height + 20)
             elif foco == 4:
-                moldura = pygame.Rect(cx - 206, cy + 156, 412, 36)
+                moldura = pygame.Rect(cx - 206, cy + L["foco4"], 412, 36)
             elif foco == 5:
                 moldura = btn_acao.inflate(8, 8)
             else:
                 moldura = btn_salvar.inflate(8, 8)
             pygame.draw.rect(E.tela, AMARELO_NEON, moldura, width=3, border_radius=10)
             dica = "CIMA/BAIXO escolhe a linha  •  ESQUERDA/DIREITA muda  •  1º botão ou ENTER confirma  •  2º botão ou ESC salva e volta"
-            escrever(dica, F[14], CINZA_TEXTO, cx, min(E.H - 12, cy + 272))
+            escrever(dica, F[14], CINZA_TEXTO, cx, min(E.H - (10 if CELULAR else 12), cy + L["dica"]))
         mostrar()
         clk.tick(60)
 
@@ -2325,7 +2343,7 @@ def menu_eventos():
     return dict(ev) if r == "comecar" else None
 
 
-@tela_de_menu
+@tela_de_menu(altura=480)
 def tela_legenda():
 
     while True:
@@ -2336,25 +2354,27 @@ def tela_legenda():
         escrever("O QUE CADA COR E SÍMBOLO FAZ", F[26], VERDE_NEON, E.W // 2, 52)
         x_ic = E.W // 2 - larg // 2 + 50
         x_tx = x_ic + 46
-        y = 110
+        y = 92 if CELULAR else 110          # no celular a tela é mais baixa: linhas mais juntas
+        passo = 42 if CELULAR else 60
         for k, tipo in enumerate(("velocidade", "escudo", "ima", "estrela")):
-            yy = y + k * 60
+            yy = y + k * passo
             desenhar_powerup(E.tela, x_ic, yy, tipo, 14)
             escrever(f"{POWERUP_NOMES[tipo].upper()}: {POWERUP_EFEITOS[tipo]}", F[16], BRANCO, x_tx, yy, "e")
-        yy = y + 4 * 60
+        yy = y + 4 * passo
         pygame.draw.circle(E.tela, CORES_COMIDA[0], (x_ic, yy), 9)
         escrever("BOLINHA COLORIDA: comida normal, dá 1 bloco (todas as cores valem igual)", F[16], BRANCO,
                  x_tx, yy, "e")
-        yy = y + 5 * 60
+        yy = y + 5 * passo
         pygame.draw.rect(E.tela, COR_ZONA_FORA, (x_ic - 18, yy - 14, 36, 28))
         pygame.draw.rect(E.tela, VERMELHO_BARREIRA, (x_ic - 18, yy - 14, 36, 28), 3)
         escrever("CINZA: fora da zona, você perde 1 bloco por segundo", F[16], BRANCO, x_tx, yy, "e")
-        yy = y + 6 * 60
+        yy = y + 6 * passo
         pygame.draw.rect(E.tela, VERMELHO_BARREIRA, (x_ic - 18, yy - 3, 36, 6))
         escrever("LINHA VERMELHA: é a borda da zona segura", F[16], BRANCO, x_tx, yy, "e")
         escrever("Pegue o ícone para ativar o efeito. Ele dura 7 segundos.", F[16], AMARELO_NEON,
-                 E.W // 2, E.H - 110)
-        escrever("Clique, ENTER, ESC ou qualquer botão do controle para voltar", F[16], CINZA_TEXTO, E.W // 2, E.H - 70)
+                 E.W // 2, E.H - 84 if CELULAR else E.H - 110)
+        escrever("Clique, ENTER, ESC ou qualquer botão do controle para voltar", F[16], CINZA_TEXTO, E.W // 2,
+                 E.H - 44 if CELULAR else E.H - 70)
         mostrar()
         E.relogio.tick(60)
         for ev in ler_eventos():
@@ -2366,7 +2386,7 @@ def tela_legenda():
                 return None
 
 
-@tela_de_menu
+@tela_de_menu(altura=480)
 def tela_missoes():
 
     m = missoes_hoje()
@@ -2376,7 +2396,7 @@ def tela_missoes():
         altura = min(E.H - 40, 600)
         E.tela.blit(painel_alpha(larg, altura, CINZA_TRANSLUCIDO, (0, 255, 136, 110), 16), (E.W // 2 - larg // 2, 20))
         escrever("MISSÕES DE HOJE, RECORDES E CONQUISTAS", F[26], VERDE_NEON, E.W // 2, 52)
-        y = 100
+        y = 92 if CELULAR else 100
         escrever("Missões de hoje", F[20], AMARELO_NEON, E.W // 2, y)
         for idx, (tipo, n) in enumerate(m["alvos"]):
             feita = idx in m["feitas"]
@@ -2387,18 +2407,20 @@ def tela_missoes():
             else:
                 andamento = f"{min(p, meta):.0f} de {n}"
             linha = f"{texto_missao((tipo, n))}  —  {andamento}" + ("  (feita)" if feita else "")
-            escrever(linha, F[18], VERDE_NEON if feita else BRANCO, E.W // 2, y + 36 + idx * 34)
-        y = 260
+            escrever(linha, F[18], VERDE_NEON if feita else BRANCO, E.W // 2,
+                     y + (30 + idx * 30 if CELULAR else 36 + idx * 34))
+        y = 222 if CELULAR else 260
         escrever("Recordes", F[20], AMARELO_NEON, E.W // 2, y)
         escrever(f"Maior tamanho: {cfg['recorde_tamanho']} blocos      Mais eliminações: {cfg['recorde_eliminacoes']}",
-                 F[18], BRANCO, E.W // 2, y + 36)
-        y = 340
+                 F[18], BRANCO, E.W // 2, y + (30 if CELULAR else 36))
+        y = 290 if CELULAR else 340
         escrever(f"Conquistas ({len(cfg['conquistas'])} de {len(CONQUISTAS)})", F[20], AMARELO_NEON, E.W // 2, y)
         for k, (cid, nome, desc) in enumerate(CONQUISTAS):
             ok = cid in cfg["conquistas"]
             escrever(f"[{'x' if ok else ' '}] {nome}: {desc}", F[16], VERDE_NEON if ok else CINZA_TEXTO,
-                     E.W // 2, y + 36 + k * 30)
-        escrever("Clique, ENTER, ESC ou qualquer botão do controle para voltar", F[16], CINZA_TEXTO, E.W // 2, E.H - 60)
+                     E.W // 2, y + (30 + k * 24 if CELULAR else 36 + k * 30))
+        escrever("Clique, ENTER, ESC ou qualquer botão do controle para voltar", F[16], CINZA_TEXTO, E.W // 2,
+                 E.H - 34 if CELULAR else E.H - 60)
         mostrar()
         E.relogio.tick(60)
         for ev in ler_eventos():
@@ -3057,8 +3079,11 @@ class Partida:
     def desenhar_hud(self):
         s = E.tela
         pequeno = E.W < 1100
-        ft = F[20] if pequeno else F[26]
+        # Celular estreito (16:9 e 18:9): títulos menores, sem o rótulo "VIDAS:" e o FPS desce para baixo da barra
+        estreito = CELULAR and E.W < 800
+        ft = F[16] if estreito else (F[20] if pequeno else F[26])
         fs = F[16] if pequeno else F[20]
+        espaco = 18 if estreito else 26
         bh = 44 if pequeno else 58
         pygame.draw.rect(s, (10, 14, 22), pygame.Rect(0, 0, E.W, bh))
         pygame.draw.line(s, (0, 160, 90), (0, bh - 1), (E.W, bh - 1), 2)
@@ -3069,16 +3094,17 @@ class Partida:
                             (f"TROFÉUS: {cfg['trofeus']}", AMARELO_NEON, ft)):
             t = texto(f, txt, cor)
             s.blit(t, (x, cy - t.get_height() // 2))
-            x += t.get_width() + 26
+            x += t.get_width() + espaco
 
         vivos = sum(1 for ia in MUNDO.ias if ia.ativo) + (1 if self.vidas > 0 else 0)
         t = texto(fs, f"VIVOS: {vivos}/{self.num_bots + 1}", AZUL_NEON)
         s.blit(t, (x, cy - t.get_height() // 2))
-        x += t.get_width() + 26
+        x += t.get_width() + espaco
 
-        t = texto(fs, "VIDAS:", BRANCO)
-        s.blit(t, (x, cy - t.get_height() // 2))
-        x += t.get_width() + 8
+        if not estreito:
+            t = texto(fs, "VIDAS:", BRANCO)
+            s.blit(t, (x, cy - t.get_height() // 2))
+            x += t.get_width() + 8
         for i in range(VIDAS_JOGADOR):
             cor = (255, 70, 100) if i < self.vidas else (55, 62, 80)
             desenhar_coracao(s, x + 11 + i * 26, cy, 9, cor)
@@ -3101,13 +3127,16 @@ class Partida:
             pode = int(1000.0 / CAPACIDADE["ms"]) if CAPACIDADE["ms"] > 0 else 0
             t = texto(fs, f"{fps} FPS" if fps > 0 else "-- FPS", cor)
             bw = max(t.get_width() + 20, 84)
-            box = pygame.Rect(xr - bw, 6, bw, bh - 12)
+            if estreito:   # embaixo da barra, à direita: a barra fica livre para os títulos
+                box = pygame.Rect(E.W - 12 - bw, bh + 32, bw, 24)
+            else:
+                box = pygame.Rect(xr - bw, 6, bw, bh - 12)
             pygame.draw.rect(s, (18, 28, 45), box, border_radius=8)
             pygame.draw.rect(s, cor, box, width=2, border_radius=8)
             s.blit(t, (box.centerx - t.get_width() // 2, box.centery - t.get_height() // 2))
             if pode > 0:   # capacidade do aparelho, abaixo da barra, à direita (fica fora da caixa)
                 tm = texto(F[14], f"máx {pode} FPS (sem limite)", CINZA_TEXTO)
-                s.blit(tm, (E.W - 14 - tm.get_width(), bh + 44))
+                s.blit(tm, (E.W - 14 - tm.get_width(), bh + 60 if estreito else bh + 44))
             xr -= bw + 14
         dica_controle = {"mouse": "[CLIQUE] TURBO • MOUSE 360°", "controle": "[BOTÃO] TURBO • CONTROLE 360°"}.get(
             self.modo_controle, "[SHIFT] TURBO • TECLADO")
@@ -3373,7 +3402,7 @@ def medir_desempenho(eventos=None, num_bots=None, modo_controle="teclado"):
         E.tela = real
 
 
-@tela_de_menu
+@tela_de_menu(altura=460)
 def aviso_desempenho_baixo(fps):
 
     largura = min(E.W - 40, 820)
