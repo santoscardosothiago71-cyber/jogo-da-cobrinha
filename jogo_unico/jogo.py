@@ -118,7 +118,12 @@ PERFIS_BOTS = _gerar_perfis_bots()
 RESOLUCOES_BASE = [(640, 360), (854, 480), (960, 540), (1024, 576), (1280, 720), (1366, 768), (1600, 900), (1920, 1080)]
 MODOS_TELA = [("janela", "Janela"), ("tela_cheia", "Tela cheia"), ("sem_borda", "Janela sem borda")]
 OPCOES_FPS = [30, 60, 120, 0]
-CAPACIDADE = {"ms": 0.0}   # tempo de trabalho por quadro, sem contar a espera do limite de FPS
+CAPACIDADE = {"ms": 0.0, "sim": 0.0, "des": 0.0, "tela": 0.0}   # tempos médios por quadro (ms), sem a espera do limite de FPS
+# ms = trabalho total; sim = simulação (passo); des = desenho; tela = apresentação (flip)
+
+
+def _media_movel(atual, novo):
+    return novo if atual == 0 else atual * 0.9 + novo * 0.1
 
 CFG_PADRAO = {
     "celular_ajustado": False,
@@ -3137,6 +3142,9 @@ class Partida:
             if pode > 0:   # capacidade do aparelho, abaixo da barra, à direita (fica fora da caixa)
                 tm = texto(F[14], f"máx {pode} FPS (sem limite)", CINZA_TEXTO)
                 s.blit(tm, (E.W - 14 - tm.get_width(), bh + 60 if estreito else bh + 44))
+                tq = texto(F[14], f"sim {CAPACIDADE['sim']:.1f} · des {CAPACIDADE['des']:.1f} · tela {CAPACIDADE['tela']:.1f} ms",
+                           CINZA_TEXTO)
+                s.blit(tq, (E.W - 14 - tq.get_width(), (bh + 60 if estreito else bh + 44) + 17))
             xr -= bw + 14
         dica_controle = {"mouse": "[CLIQUE] TURBO • MOUSE 360°", "controle": "[BOTÃO] TURBO • CONTROLE 360°"}.get(
             self.modo_controle, "[SHIFT] TURBO • TECLADO")
@@ -3206,6 +3214,7 @@ class Partida:
         dt = 0
         while True:
             trabalho_ini = time.perf_counter()
+            t_sim = 0.0
             if self.estado != "jogando" and self.fim_ticks is None:
                 self.fim_ticks = pygame.time.get_ticks()
             for ev in pygame.event.get():
@@ -3295,7 +3304,9 @@ class Partida:
                 acum += min(dt, 100)
                 n = 0
                 while acum >= PASSO_MS and n < 4:
+                    t_p = time.perf_counter()
                     self.passo()
+                    t_sim += time.perf_counter() - t_p
                     acum -= PASSO_MS
                     n += 1
                     if self.estado != "jogando":
@@ -3306,10 +3317,17 @@ class Partida:
             else:
                 particulas_global.atualizar()
 
+            t_des = time.perf_counter()
             self.desenhar()
+            t_des = time.perf_counter() - t_des
+            t_tela = time.perf_counter()
             pygame.display.flip()
+            t_tela = time.perf_counter() - t_tela
             trabalho = min((time.perf_counter() - trabalho_ini) * 1000.0, 100.0)
-            CAPACIDADE["ms"] = trabalho if CAPACIDADE["ms"] == 0 else CAPACIDADE["ms"] * 0.9 + trabalho * 0.1
+            CAPACIDADE["ms"] = _media_movel(CAPACIDADE["ms"], trabalho)
+            CAPACIDADE["sim"] = _media_movel(CAPACIDADE["sim"], min(t_sim * 1000.0, 100.0))
+            CAPACIDADE["des"] = _media_movel(CAPACIDADE["des"], min(t_des * 1000.0, 100.0))
+            CAPACIDADE["tela"] = _media_movel(CAPACIDADE["tela"], min(t_tela * 1000.0, 100.0))
             dt = E.relogio.tick(cfg["fps_limite"])
 
 
