@@ -9,27 +9,34 @@ jobs:
   apk:
     runs-on: ubuntu-22.04
     timeout-minutes: 150
+    env:
+      JAVA_HOME: /usr/lib/jvm/java-17-openjdk-amd64
     steps:
       - uses: actions/checkout@v4
 
       - name: Copiar o jogo para a pasta do APK
         run: cp jogo_unico/jogo.py android/jogo.py
 
+      - name: Instalar dependências
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git zip unzip openjdk-17-jdk python3-pip autoconf libtool pkg-config \
+            zlib1g-dev libncurses-dev libncursesw5-dev libtinfo6 cmake libffi-dev libssl-dev build-essential \
+            liblzma-dev libbz2-dev libreadline-dev libsqlite3-dev uuid-dev libgdbm-dev
+          pip install --user "buildozer==1.5.0" "cython==0.29.36"
+
       - name: Cache do buildozer (SDK, NDK e python-for-android)
         uses: actions/cache@v4
         with:
-          path: ~/.buildozer-cache
-          key: buildozer-${{ hashFiles('android/buildozer.spec') }}-v1
-          restore-keys: buildozer-
+          path: ~/.buildozer
+          key: buildozer-${{ hashFiles('android/buildozer.spec') }}-v2
 
-      - name: Gerar o APK no container oficial do buildozer
+      - name: Gerar o APK
+        working-directory: android
         run: |
-          mkdir -p ~/.buildozer-cache
-          chmod -R a+rwX android ~/.buildozer-cache
-          docker run --rm \
-            -v "$PWD/android:/home/user/hostcwd" \
-            -v "$HOME/.buildozer-cache:/home/user/.buildozer" \
-            kivy/buildozer android debug
+          export PATH=$JAVA_HOME/bin:$HOME/.local/bin:$PATH
+          java -version
+          buildozer -v android debug
 
       - name: Guardar o APK
         uses: actions/upload-artifact@v4
