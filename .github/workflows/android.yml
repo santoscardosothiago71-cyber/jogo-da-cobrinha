@@ -8,52 +8,28 @@ on:
 jobs:
   apk:
     runs-on: ubuntu-22.04
-    timeout-minutes: 120
-    env:
-      JAVA_HOME: /usr/lib/jvm/java-17-openjdk-amd64
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
 
       - name: Copiar o jogo para a pasta do APK
         run: cp jogo_unico/jogo.py android/jogo.py
 
-      - name: Instalar dependências
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y git zip unzip openjdk-17-jdk python3-pip autoconf libtool pkg-config \
-            zlib1g-dev libncurses-dev libncursesw5-dev libtinfo6 cmake libffi-dev libssl-dev build-essential
-          pip install --user "buildozer==1.5.0" "cython==0.29.36"
-
-      - name: Cache do buildozer (SDK e NDK)
+      - name: Cache do buildozer (SDK, NDK e python-for-android)
         uses: actions/cache@v4
         with:
-          path: ~/.buildozer
-          key: buildozer-${{ hashFiles('android/buildozer.spec') }}
+          path: ~/.buildozer-cache
+          key: buildozer-${{ hashFiles('android/buildozer.spec') }}-v1
+          restore-keys: buildozer-
 
-      - name: Montar o SDK Android no formato que o buildozer espera
+      - name: Gerar o APK no container oficial do buildozer
         run: |
-          SDK="$ANDROID_SDK_ROOT"
-          D=~/.buildozer/android/platform/android-sdk
-          mkdir -p "$D/tools"
-          ln -sfn "$SDK/cmdline-tools/latest/bin" "$D/tools/bin"
-          ln -sfn "$SDK/cmdline-tools/latest/lib" "$D/tools/lib"
-          for x in build-tools platforms platform-tools licenses; do
-            [ -e "$SDK/$x" ] && ln -sfn "$SDK/$x" "$D/$x"
-          done
-          ls -l "$D" "$D/tools/bin" | head -20
-
-      - name: Diagnóstico do avdmanager
-        run: |
-          export PATH=$JAVA_HOME/bin:$PATH
-          D=~/.buildozer/android/platform/android-sdk
-          ls -l $D/tools/bin | head; "$D/tools/bin/avdmanager" list target 2>&1 | head -20 || true
-
-      - name: Gerar o APK
-        working-directory: android
-        run: |
-          export PATH=$JAVA_HOME/bin:$PATH
-          javac -version
-          ~/.local/bin/buildozer -v android debug
+          mkdir -p ~/.buildozer-cache
+          chmod -R a+rwX android ~/.buildozer-cache
+          docker run --rm \
+            -v "$PWD/android:/home/user/hostcwd" \
+            -v "$HOME/.buildozer-cache:/home/user/.buildozer" \
+            kivy/buildozer android debug
 
       - name: Guardar o APK
         uses: actions/upload-artifact@v4

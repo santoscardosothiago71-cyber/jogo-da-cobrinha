@@ -44,7 +44,7 @@ MARGEM_TROCA_BOT = 40
 RAIO_SEM_TURBO_PERTO_JOGADOR = 12 * TAMANHO_BLOCO
 
 
-# No Android a pasta do programa é só de leitura: a configuração vai para a pasta privada do app.
+# No APK a pasta gravável é a privada do app (ANDROID_PRIVATE); no PC é a pasta do jogo.
 PASTA_CONFIG = os.environ.get("ANDROID_PRIVATE") or os.path.dirname(os.path.abspath(__file__))
 ARQUIVO_CONFIG = os.path.join(PASTA_CONFIG, "cobrinha_config.json")
 
@@ -3421,7 +3421,7 @@ def principal():
         pass
     except Exception as exc:
         import traceback
-        log_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "erro_jogo.log")
+        log_path = os.path.join(PASTA_CONFIG, "erro_jogo.log")
         try:
             with open(log_path, "w", encoding="utf-8") as log:
                 log.write("Erro inesperado no Snake Battle Royale\n")
